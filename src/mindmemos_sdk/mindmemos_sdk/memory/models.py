@@ -271,9 +271,12 @@ def build_add_body(
     skill_context: list[BaseModel | dict[str, Any]] | None = None,
     score: float | None = None,
     task_id: str | None = None,
+    visibility: str | None = None,
 ) -> dict[str, Any]:
     """Build a memory add request body without empty optional fields."""
     body: dict[str, Any] = {"user_id": user_id, "messages": serialize_messages(messages), "mode": mode}
+    if visibility:
+        body["visibility"] = visibility
     if app_id:
         body["app_id"] = app_id
     if agent_id:

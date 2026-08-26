@@ -108,6 +108,7 @@ def to_memory_view(payload: dict[str, Any]) -> MemoryView:
         account_id=payload.get("account_id"),
         api_key_uuid=payload.get("api_key_uuid"),
         user_id=payload.get("user_id"),
+        visibility=payload.get("visibility") or "project",
         app_id=payload.get("app_id"),
         session_id=payload.get("session_id"),
         agent_id=payload.get("agent_id"),

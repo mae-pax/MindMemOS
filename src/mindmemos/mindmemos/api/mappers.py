@@ -58,7 +58,7 @@ from .schemas import (
 )
 
 # Actor identity fields carried by request models but owned by MemoryRequestContext.
-_ACTOR_FIELDS = ("user_id", "app_id", "session_id", "agent_id")
+_ACTOR_FIELDS = ("user_id", "visibility", "app_id", "session_id", "agent_id")
 _SKILL_FIELDS = ("skill_context", "score", "task_id")
 MAX_MEMORY_PAGE_SIZE = 100
 MAX_MEMORY_LIST_OFFSET = 10000

@@ -58,6 +58,7 @@ class AsyncMemoryClient:
         skill_context: list[Any] | None = None,
         score: float | None = None,
         task_id: str | None = None,
+        visibility: str | None = None,
     ) -> AddResult:
         """Add content to the memory store."""
         request = self._core.add(
@@ -71,6 +72,7 @@ class AsyncMemoryClient:
             skill_context=skill_context,
             score=score,
             task_id=task_id,
+            visibility=visibility,
         )
         envelope = await self._transport.post_envelope(request.path, json=request.body)
         return request.parse(envelope)

@@ -135,6 +135,7 @@ class FeedbackActionExecutor:
                     project_id=context.project_id,
                     api_key_uuid=context.api_key_uuid,
                     user_id=context.user_id,
+                    visibility=getattr(memory, "visibility", None) or "project",
                     app_id=context.app_id,
                     session_id=context.session_id,
                     agent_id=context.agent_id,

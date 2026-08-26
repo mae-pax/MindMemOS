@@ -93,6 +93,7 @@ class MemoryRequestContext(BaseModel):
     api_key_uuid: str
     memory_algorithm: str | None = None
     user_id: str | None = None
+    visibility: MemoryVisibility | None = None
     app_id: str | None = None
     session_id: str | None = None
     agent_id: str | None = None

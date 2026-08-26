@@ -77,6 +77,7 @@ class MemoryCore:
         skill_context: list[Any] | None = None,
         score: float | None = None,
         task_id: str | None = None,
+        visibility: str | None = None,
     ) -> MemoryRequest[AddResult]:
         if not messages:
             raise InvalidRequestError("`messages` must be a non-empty list.")
@@ -93,6 +94,7 @@ class MemoryCore:
                 skill_context=skill_context,
                 score=score,
                 task_id=task_id,
+            visibility=visibility,
             ),
             parse=parse_add_result,
         )

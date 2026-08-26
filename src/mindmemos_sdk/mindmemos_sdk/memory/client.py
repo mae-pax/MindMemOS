@@ -65,6 +65,7 @@ class MemoryClient:
         skill_context: list[Any] | None = None,
         score: float | None = None,
         task_id: str | None = None,
+        visibility: str | None = None,
     ) -> AddResult:
         """Add content to the memory store.
 
@@ -90,6 +91,7 @@ class MemoryClient:
             skill_context=skill_context,
             score=score,
             task_id=task_id,
+            visibility=visibility,
         )
         envelope = self._transport.post_envelope(request.path, json=request.body)
         return request.parse(envelope)

@@ -105,6 +105,9 @@ class AddRequest(ActorIdentityRequest):
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    visibility: Literal["project", "user"] | None = None
+    """Memory scope for this add: project-shared (default) or user-private."""
+
     messages: list[DialogueMessage | UrlMessage | FileMessage | TextMessage] = Field(min_length=1)
     """Message list supporting dialogue, URL, file, and plain text messages."""
 
