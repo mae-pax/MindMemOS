@@ -614,10 +614,15 @@ async def test_vanilla_search_filter_matches_fastapi_filter_without_implicit_cla
     conditions = _flatten_field_conditions(call.req.filters)
     fields = [c.field for c in conditions]
     assert "status" in fields
-    assert "user_id" not in fields
+    # T6 visibility guard is force-injected (must_not branch); other actor
+    # fields must stay absent. user_id may appear only as the caller's
+    # except-clause inside that guard, never as an implicit match.
     assert "app_id" not in fields
     assert "agent_id" not in fields
     assert "session_id" not in fields
+    assert FieldCondition(field="visibility", op="match", value="user") in conditions
+    user_conds = [c for c in conditions if c.field == "user_id"]
+    assert [FieldCondition(field="user_id", op="except", values=["user-1"])] == user_conds
     assert FieldCondition(field="mem_type", op="any", values=["fact"]) in conditions
     assert FieldCondition(field="content", op="text", value="qdrant") in conditions
 
