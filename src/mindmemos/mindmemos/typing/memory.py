@@ -45,6 +45,7 @@ GraphNodeKind = Literal["Memory", "Entity", "Source"]
 GraphDirection = Literal["out", "in", "both"]
 GraphNeighborSource = Literal["shared_entity", "direct_memory_relation"]
 MemoryStatus = Literal["active", "archived", "delete"]
+MemoryVisibility = Literal["project", "user"]
 MemoryRelationType = Literal["RELATES_TO", "RELATED_TO"]
 MemoryType = Literal["profile", "fact", "experience", "episodic", "tool_trace", "skill_candidate", "file_knowledge"]
 SearchMode = Literal["semantic", "bm25", "rrf", "graph", "hybrid"]
@@ -509,6 +510,7 @@ class MemoryWrite(BaseModel):
     project_id: str
     api_key_uuid: str
     user_id: str | None = None
+    visibility: MemoryVisibility = "project"
     app_id: str | None = None
     session_id: str | None = None
     agent_id: str | None = None
@@ -679,6 +681,7 @@ class MemoryView(BaseModel):
     account_id: str | None = None
     api_key_uuid: str | None = None
     user_id: str | None = None
+    visibility: MemoryVisibility | str = "project"
     app_id: str | None = None
     session_id: str | None = None
     agent_id: str | None = None
