@@ -8,6 +8,7 @@ from datetime import UTC
 from typing import Any
 
 from ....components.multimodal.extraction import IMAGE_BLOB_IDS_KEY
+from ....pipelines.search.scope import default_scope
 from ....components.searcher.vanilla import dedup_by_text_similarity
 from ....components.searcher.vanilla._executor import vanilla_dedup_executor
 from ....components.text import SparseVectorEncoder, TextPreprocessor, get_text_preprocessor
@@ -403,9 +404,9 @@ def _request_filter(inp: SearchPipelineInput, ctx: MemoryRequestContext) -> Sear
     )
 
 
-def _default_scope(ctx: MemoryRequestContext) -> list[FieldCondition]:
+def _default_scope(ctx: MemoryRequestContext) -> list[FieldCondition | SearchFilter]:
     """Build always-on scope conditions for public search pipelines."""
-    return [FieldCondition(field="status", op="match", value="active")]
+    return default_scope(ctx)
 
 
 def _dedupe_ids(values) -> list[str]:

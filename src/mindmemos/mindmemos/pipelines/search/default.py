@@ -7,6 +7,7 @@ from datetime import datetime
 from ...components.text import SparseVectorEncoder, TextPreprocessor, get_text_preprocessor
 from ...config import TextProcessingConfig, get_config
 from ...mappers import parse_search_dsl
+from .scope import default_scope
 from ...typing import (
     FieldCondition,
     MemoryDbSearchQuery,
@@ -86,9 +87,9 @@ def _request_filter(inp: SearchPipelineInput, ctx: MemoryRequestContext) -> Sear
     )
 
 
-def _default_scope(ctx: MemoryRequestContext) -> list[FieldCondition]:
+def _default_scope(ctx: MemoryRequestContext) -> list[FieldCondition | SearchFilter]:
     """Build always-on scope conditions for public search pipelines."""
-    return [FieldCondition(field="status", op="match", value="active")]
+    return default_scope(ctx)
 
 
 def _format_time(value: datetime | None) -> str:
