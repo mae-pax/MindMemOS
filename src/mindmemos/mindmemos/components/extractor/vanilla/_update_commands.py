@@ -56,6 +56,7 @@ def build_update_command(
         memory_id=memory_id,
         content=content,
         metadata_patch=metadata_patch,
+        payload_patch={"validate_to": now},
         reason="add_update",
         consistency=consistency,
         dense_vector=dense_vector,
@@ -81,6 +82,7 @@ def build_merge_archive_commands(
                 "merged_request_id": context.request_id,
                 "merged_at": now.isoformat(),
             },
+            payload_patch={"validate_to": now},
             reason="add_merge_archive",
             consistency=consistency,
         )
