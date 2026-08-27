@@ -6,6 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Awaitable
 
+from ...components.text.injection_defense import strip_injection_tags
+from ...config import get_config
+from ...errors import ConfigNotInitializedError
 from ...llm import RerankClient
 from ...logging import get_logger
 from ...typing import MemorySearchItem
@@ -14,6 +17,29 @@ from .rerank import rerank_with_scores as rerank_documents_with_scores
 
 logger = get_logger(__name__)
 RerankClientFactory = Callable[[], RerankClient | None]
+
+def _defense_filter_enabled() -> bool:
+    """Injection defense defaults ON when config is absent/uninitialized."""
+    try:
+        security_cfg = getattr(get_config(), "security", None)
+    except ConfigNotInitializedError:
+        return True
+    return security_cfg is None or security_cfg.injection_defense_enabled
+
+
+def _defense_filtered(candidates: list[MemorySearchItem]) -> list[MemorySearchItem]:
+    if not _defense_filter_enabled():
+        return candidates
+    cleaned: list[MemorySearchItem] | None = None
+    for idx, item in enumerate(candidates):
+        text = item.memory or ""
+        stripped = strip_injection_tags(text)
+        if stripped != text:
+            if cleaned is None:
+                cleaned = list(candidates)
+            cleaned[idx] = item.model_copy(update={"memory": stripped})
+    return cleaned if cleaned is not None else candidates
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +82,7 @@ class SearchFinalFilter:
         if not candidates:
             return []
 
+        candidates = _defense_filtered(candidates)
         result = candidates
         if rerank:
             rerank_client = self._ensure_rerank_client()

@@ -583,6 +583,9 @@ class SecurityConfig:
     pii_sanitization_enabled: bool = field(default=True)
     """Mask security-class PII (email/phone/ID/IP/card) in add message texts."""
 
+    injection_defense_enabled: bool = field(default=True)
+    """Strip SYSTEM-tagged directive blocks from delivered search results."""
+
 
 @dataclass
 class MemoryConfig:
