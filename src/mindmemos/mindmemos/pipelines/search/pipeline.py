@@ -111,6 +111,7 @@ class SearchPipelineImpl(MemoryDbPipelineMixin):
             rerank=inp.rerank and _strategy_allows_rerank(strategy),
             score_threshold=inp.score_threshold,
             truncate=False,
+            moment=inp.as_of,
         )
         scored = [
             ScoredSearchCandidate(

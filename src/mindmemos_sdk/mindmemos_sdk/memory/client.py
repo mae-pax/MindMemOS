@@ -7,6 +7,7 @@ overridden per request. All HTTP I/O goes through :class:`HttpTransport`.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from ..skills import SkillManager, detect_skill_context
@@ -135,6 +136,7 @@ class MemoryClient:
         session_id: str | None = None,
         query_images: list[ImageRef | dict[str, Any]] | None = None,
         multimodal: bool = False,
+        as_of: str | datetime | None = None,
     ) -> SearchResult:
         """Search memories.
 
@@ -159,6 +161,7 @@ class MemoryClient:
             session_id=session_id,
             query_images=query_images,
             multimodal=multimodal,
+            as_of=as_of,
         )
         envelope = self._transport.post_envelope(request.path, json=request.body)
         return request.parse(envelope)

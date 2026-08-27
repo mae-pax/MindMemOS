@@ -22,6 +22,7 @@ the conversion is explicit in ``api.mappers``.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -201,6 +202,12 @@ class SearchRequest(ActorIdentityRequest):
 
     max_rounds: int = Field(default=3, ge=1)
     """Maximum agentic rounds. Ignored when search_strategy is fast."""
+
+    as_of: datetime | None = None
+    """Bi-temporal time-point replay: return memories valid at this instant.
+
+    Supported only by vanilla-algorithm keys; other keys receive a 400.
+    """
 
 
 class GetRequest(BaseModel):

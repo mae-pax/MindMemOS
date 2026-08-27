@@ -80,7 +80,7 @@ class DefaultSearchEngine(MemoryDbPipelineMixin):
 def _request_filter(inp: SearchPipelineInput, ctx: MemoryRequestContext) -> SearchFilter:
     """Combine user DSL with the always-on active-memory scope."""
     base = parse_search_dsl(inp.filters)
-    defaults = _default_scope(ctx)
+    defaults = _default_scope(ctx, now=inp.as_of)
     return SearchFilter(
         must=[*defaults, *base.must],
         should=base.should,
@@ -88,9 +88,13 @@ def _request_filter(inp: SearchPipelineInput, ctx: MemoryRequestContext) -> Sear
     )
 
 
-def _default_scope(ctx: MemoryRequestContext) -> list[FieldCondition | SearchFilter]:
+def _default_scope(
+    ctx: MemoryRequestContext,
+    *,
+    now: datetime | None = None,
+) -> list[FieldCondition | SearchFilter]:
     """Build always-on scope conditions for public search pipelines."""
-    return default_scope(ctx)
+    return default_scope(ctx, now=now)
 
 
 def _format_time(value: datetime | None) -> str:

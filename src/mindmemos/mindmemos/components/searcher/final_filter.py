@@ -28,13 +28,18 @@ def _defense_filter_enabled() -> bool:
     return security_cfg is None or security_cfg.injection_defense_enabled
 
 
-def _temporal_filtered(candidates: list[MemorySearchItem]) -> list[MemorySearchItem]:
+def _temporal_filtered(
+    candidates: list[MemorySearchItem],
+    *,
+    moment: datetime | None = None,
+) -> list[MemorySearchItem]:
     """Safety net: drop candidates whose validity already ended.
 
     Engines scope this pre-query via search.scope; the net covers recall
-    paths that bypass the scope builder (e.g. schema multi-hop).
+    paths that bypass the scope builder (e.g. schema multi-hop). ``moment``
+    replays the net at a caller-supplied time point (as_of search).
     """
-    now = datetime.now(UTC)
+    now = moment or datetime.now(UTC)
     return [c for c in candidates if c.validate_to is None or c.validate_to > now]
 
 
@@ -87,13 +92,14 @@ class SearchFinalFilter:
         top_k: int | None,
         rerank: bool,
         score_threshold: float | None = None,
+        moment: datetime | None = None,
     ) -> list[MemorySearchItem]:
         """Return final search results after optional rerank and truncation."""
 
         if not candidates:
             return []
 
-        candidates = _defense_filtered(_temporal_filtered(candidates))
+        candidates = _defense_filtered(_temporal_filtered(candidates, moment=moment))
         result = candidates
         if rerank:
             rerank_client = self._ensure_rerank_client()

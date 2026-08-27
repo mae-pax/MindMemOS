@@ -261,6 +261,9 @@ class SearchPipelineInput(BaseModel):
     max_rounds: int = 3
     """Request-level maximum agentic rounds; ignored when agentic is false."""
 
+    as_of: datetime | None = None
+    """Bi-temporal time point for replay searches; None filters against wall-clock now."""
+
     include_patches: bool = True
     """Deprecated compatibility flag; vanilla search owns archived-version lineage recall."""
 

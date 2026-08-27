@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Generic, TypeVar
 
 from ..errors import InvalidRequestError, MindMemOSSDKError
@@ -115,6 +116,7 @@ class MemoryCore:
         session_id: str | None = None,
         query_images: list[ImageRef | dict[str, Any]] | None = None,
         multimodal: bool = False,
+        as_of: str | datetime | None = None,
     ) -> MemoryRequest[SearchResult]:
         return MemoryRequest(
             path="/v1/memory/search",
@@ -132,6 +134,7 @@ class MemoryCore:
                 session_id=session_id or self._defaults.session_id,
                 query_images=query_images,
                 multimodal=multimodal,
+                as_of=as_of,
             ),
             parse=parse_search_result,
         )

@@ -7,6 +7,7 @@ use ``extra="ignore"`` so new server fields never break older SDK versions.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -312,6 +313,7 @@ def build_search_body(
     session_id: str | None = None,
     query_images: list[ImageRef | dict[str, Any]] | None = None,
     multimodal: bool = False,
+    as_of: str | datetime | None = None,
 ) -> dict[str, Any]:
     """Build a memory search request body without empty optional fields."""
     if not isinstance(rerank, bool):
@@ -338,6 +340,8 @@ def build_search_body(
         body["query_images"] = [_serialize_image(image) for image in query_images]
     if multimodal:
         body["multimodal"] = True
+    if as_of is not None:
+        body["as_of"] = as_of.isoformat() if isinstance(as_of, datetime) else as_of
     return body
 
 

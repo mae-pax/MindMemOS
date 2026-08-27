@@ -15,6 +15,8 @@ inherit the pipeline input DTOs, so the field mapping is made explicit here.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from ..config import get_config
 from ..components.text.pii import sanitize_pii
 from ..errors import BadRequestError
@@ -106,6 +108,7 @@ def to_search_pipeline_input(
 
     _validate_request_top_k(req.top_k)
     _validate_request_token_budget(req.token_budget)
+    _validate_as_of(req.as_of, search_pipeline)
     data = req.model_dump(by_alias=True, exclude=set(_ACTOR_FIELDS) | {"search_strategy"})
     if req.user_id:
         request_filters = data.get("filters")
@@ -114,7 +117,20 @@ def to_search_pipeline_input(
         )
     data["search_pipeline"] = search_pipeline
     data["agentic"] = req.search_strategy == "agentic"
+    if req.as_of is not None and req.as_of.tzinfo is None:
+        # Scope/final-filter comparisons assume aware instants; bare values mean UTC.
+        data["as_of"] = req.as_of.replace(tzinfo=UTC)
     return SearchPipelineInput.model_validate(data)
+
+
+def _validate_as_of(as_of: datetime | None, search_pipeline: str | None) -> None:
+    """Time-point replay is a vanilla-engine promise; every other key rejects it."""
+
+    if as_of is not None and search_pipeline != "vanilla":
+        raise BadRequestError(
+            "as_of time-point replay is only supported by the vanilla memory algorithm",
+            code="search.as_of_unsupported",
+        )
 
 
 def _validate_request_top_k(top_k: int | None) -> None:

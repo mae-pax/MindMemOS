@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import UTC
 from typing import Any
+from datetime import UTC, datetime
 
 from ....components.multimodal.extraction import IMAGE_BLOB_IDS_KEY
 from ....pipelines.search.scope import default_scope
@@ -396,7 +396,7 @@ class VanillaSearchEngine(MemoryDbPipelineMixin):
 def _request_filter(inp: SearchPipelineInput, ctx: MemoryRequestContext) -> SearchFilter:
     """Combine user DSL with the always-on active-memory scope."""
     base = parse_search_dsl(inp.filters)
-    defaults = _default_scope(ctx)
+    defaults = _default_scope(ctx, now=inp.as_of)
     return SearchFilter(
         must=[*defaults, *base.must],
         should=base.should,
@@ -404,9 +404,13 @@ def _request_filter(inp: SearchPipelineInput, ctx: MemoryRequestContext) -> Sear
     )
 
 
-def _default_scope(ctx: MemoryRequestContext) -> list[FieldCondition | SearchFilter]:
+def _default_scope(
+    ctx: MemoryRequestContext,
+    *,
+    now: datetime | None = None,
+) -> list[FieldCondition | SearchFilter]:
     """Build always-on scope conditions for public search pipelines."""
-    return default_scope(ctx)
+    return default_scope(ctx, now=now)
 
 
 def _dedupe_ids(values) -> list[str]:
