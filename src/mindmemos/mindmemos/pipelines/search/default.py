@@ -71,6 +71,7 @@ class DefaultSearchEngine(MemoryDbPipelineMixin):
                 memory=hit.memory.content if hit.memory else "",
                 memory_type=hit.memory.mem_type if hit.memory else "fact",
                 last_update_at=_format_time((hit.memory.update_at or hit.memory.created_at) if hit.memory else None),
+                validate_to=hit.memory.validate_to if hit.memory else None,
             )
             for hit in result.hits
         ]

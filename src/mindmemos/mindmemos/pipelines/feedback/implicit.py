@@ -351,6 +351,7 @@ def _memory_view_to_search_item(memory: MemoryView) -> MemorySearchItem:
         id=memory.memory_id,
         memory=memory.content,
         last_update_at=updated_at.strftime("%Y-%m-%d %H:%M:%S") if updated_at else "",
+        validate_to=memory.validate_to,
     )
 
 

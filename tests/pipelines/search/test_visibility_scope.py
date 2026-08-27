@@ -87,8 +87,9 @@ class TestSharedScopeModule:
 
         ctx = make_context(user_id="alice")
         expected = search_scope.visibility_scope_condition(ctx)
-        assert default_engine._default_scope(ctx)[-1] == expected
-        assert vanilla_engine._default_scope(ctx)[-1] == expected
+        for engine in (default_engine, vanilla_engine):
+            scope_conditions = engine._default_scope(ctx)
+            assert any(c == expected for c in scope_conditions)
 
 
 def _input(filters=None):

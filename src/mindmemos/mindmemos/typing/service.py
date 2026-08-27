@@ -124,6 +124,9 @@ class MemorySearchItem(BaseModel):
     last_update_at: str
     """Latest create/update time formatted as %Y-%m-%d %H:%M:%S."""
 
+    validate_to: datetime | None = None
+    """Bi-temporal expiry carried from the payload for default-time filtering."""
+
     event_time: str | None = None
     """Business event time formatted as %Y-%m-%d %H:%M:%S; distinct from DB update time."""
 

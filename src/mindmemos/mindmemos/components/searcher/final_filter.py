@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Awaitable
 
 from ...components.text.injection_defense import strip_injection_tags
@@ -25,6 +26,16 @@ def _defense_filter_enabled() -> bool:
     except ConfigNotInitializedError:
         return True
     return security_cfg is None or security_cfg.injection_defense_enabled
+
+
+def _temporal_filtered(candidates: list[MemorySearchItem]) -> list[MemorySearchItem]:
+    """Safety net: drop candidates whose validity already ended.
+
+    Engines scope this pre-query via search.scope; the net covers recall
+    paths that bypass the scope builder (e.g. schema multi-hop).
+    """
+    now = datetime.now(UTC)
+    return [c for c in candidates if c.validate_to is None or c.validate_to > now]
 
 
 def _defense_filtered(candidates: list[MemorySearchItem]) -> list[MemorySearchItem]:
@@ -82,7 +93,7 @@ class SearchFinalFilter:
         if not candidates:
             return []
 
-        candidates = _defense_filtered(candidates)
+        candidates = _defense_filtered(_temporal_filtered(candidates))
         result = candidates
         if rerank:
             rerank_client = self._ensure_rerank_client()

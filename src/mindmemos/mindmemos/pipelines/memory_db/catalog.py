@@ -111,6 +111,7 @@ def _to_memory_search_item(memory: MemoryView) -> MemorySearchItem:
         memory=memory.content,
         memory_type=memory.mem_type,
         last_update_at=format_datetime(updated_at),
+        validate_to=memory.validate_to,
         event_time=format_memory_event_time(memory),
         source_timestamp=format_source_timestamp(memory),
         metadata=dict(memory.metadata or {}),

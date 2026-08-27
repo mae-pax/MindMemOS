@@ -4,6 +4,8 @@ Both the default and vanilla engines must apply identical scopes; this
 module is the single source of truth so they cannot drift apart.
 """
 
+from datetime import UTC, datetime
+
 from ...typing.memory import FieldCondition, MemoryRequestContext, SearchFilter
 
 
@@ -35,6 +37,29 @@ def visibility_scope_condition(ctx: MemoryRequestContext) -> SearchFilter:
     )
 
 
-def default_scope(ctx: MemoryRequestContext) -> list[FieldCondition | SearchFilter]:
+def _temporal_window_conditions(now: datetime) -> list[SearchFilter]:
+    """Validity window must cover *now*; absent boundaries mean unbounded."""
+    return [
+        SearchFilter(must=[SearchFilter(should=[
+            FieldCondition(field="validate_to", op="is_empty"),
+            FieldCondition(field="validate_to", op="datetime", gt=now),
+        ])]),
+        SearchFilter(must=[SearchFilter(should=[
+            FieldCondition(field="validate_from", op="is_empty"),
+            FieldCondition(field="validate_from", op="datetime", lte=now),
+        ])]),
+    ]
+
+
+def default_scope(
+    ctx: MemoryRequestContext,
+    *,
+    now: datetime | None = None,
+) -> list[FieldCondition | SearchFilter]:
     """Always-on conditions every public search must honor."""
-    return [active_memory_condition(), visibility_scope_condition(ctx)]
+    moment = now or datetime.now(UTC)
+    return [
+        active_memory_condition(),
+        visibility_scope_condition(ctx),
+        *_temporal_window_conditions(moment),
+    ]

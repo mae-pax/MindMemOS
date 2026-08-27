@@ -483,6 +483,7 @@ def _to_memory_search_item(hit: MemoryDbSearchHit, *, lineage: MemoryLineage | N
         memory=memory.content if memory else "",
         memory_type=memory.mem_type if memory else "fact",
         last_update_at=format_datetime((memory.update_at or memory.created_at) if memory else None),
+        validate_to=memory.validate_to if memory else None,
         event_time=format_memory_event_time(memory, fallback_to_source_timestamp=True) if memory else None,
         source_timestamp=format_source_timestamp(memory) if memory else None,
         lineage=lineage,
