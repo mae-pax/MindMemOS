@@ -177,6 +177,12 @@ class MemoryDbMemoryDeleteCommand(BaseModel):
     memory_id: str
     reason: str = "user_request"
     consistency: ConsistencyMode = "strong"
+    payload_patch: dict[str, Any] = Field(default_factory=dict)
+    """Storage payload fields carried into the archive patch.
+
+    Bi-temporal flows use ``{"validate_to": <moment>}`` so archived-by-merge
+    memories stay temporally truthful alongside their ``status`` archive.
+    """
 
 
 class MemoryDbEntityDeleteCommand(BaseModel):

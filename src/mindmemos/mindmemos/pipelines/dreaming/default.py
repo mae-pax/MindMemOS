@@ -725,6 +725,9 @@ class DefaultDreamingPipeline(MemoryDbPipelineMixin):
                         MemoryDbDeleteCommand(
                             memory_id=source_id,
                             reason=f"merged_into:{replacement_id}" if replacement_id else "merged",
+                            # Align with vanilla MERGE (build_merge_archive_commands):
+                            # merged sources keep lineage but stop being current.
+                            payload_patch={"validate_to": now},
                             consistency=self._consistency,
                         )
                     ],

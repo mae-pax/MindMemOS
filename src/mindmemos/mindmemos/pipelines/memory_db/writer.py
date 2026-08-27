@@ -433,6 +433,10 @@ class MemoryDbWriter:
             "update_at": now,
             "metadata": metadata,
         }
+        if req.payload_patch:
+            # Bi-temporal stamps (e.g. validate_to from merge flows) land on the
+            # payload alongside the archive fields without overriding them.
+            patch.update(req.payload_patch)
         await self._clients.qdrant.patch_memory(
             ctx.project_id,
             req.memory_id,

@@ -78,6 +78,7 @@ class FakeWriter:
     def __init__(self) -> None:
         self.plans: list[object] = []
         self.deleted: list[tuple[str, str]] = []
+        self.deleted_commands: list[object] = []
         self.updated: list[object] = []
         self.add_record_patches: list[tuple[str, dict]] = []
 
@@ -88,6 +89,7 @@ class FakeWriter:
         for command in plan.memory_updates:
             self.updated.append(command)
         for command in plan.memory_deletes:
+            self.deleted_commands.append(command)
             self.deleted.append((command.memory_id, command.reason))
         return SimpleNamespace(
             memory_ids=[m.memory_id for m in write_plan.memories],
@@ -338,6 +340,40 @@ async def test_dreaming_merge_creates_vectorized_memory_and_archives_sources():
     assert len(plan.vectors) == 1
     assert plan.vectors[0].semantic_vector == [0.1, 0.2, 0.3]
     assert plan.relationships
+
+
+@pytest.mark.asyncio
+async def test_dreaming_merge_stamps_validate_to_on_archived_sources():
+    """T14: merged sources keep their lineage but lose current-time validity.
+
+    The stamp mirrors vanilla MERGE (build_merge_archive_commands) so the
+    temporal window filters the sources out of default search from the merge
+    moment onward.
+    """
+    memories = [
+        memory("m1", content="Alice likes green tea", created_offset=2),
+        memory("m2", content="Alice prefers jasmine tea", created_offset=1),
+    ]
+    action = ConsolidationAction(
+        merges=[
+            ConsolidationMerge(
+                source_memory_ids=["m1", "m2"],
+                target_content="Alice prefers green or jasmine tea.",
+                target_entity_id="entity-1",
+                target_property_name="preference",
+                merge_reason="fragments describe the same preference",
+            )
+        ]
+    )
+    before = datetime.now(UTC)
+    pipe, reader, writer = pipeline(memories=memories, action=action)
+
+    await pipe.dream_sync(DreamingPipelineInput(), ctx())
+
+    stamps = {cmd.memory_id: cmd.payload_patch.get("validate_to") for cmd in writer.deleted_commands}
+    assert set(stamps) == {"m1", "m2"}
+    assert all(isinstance(v, datetime) and v >= before for v in stamps.values())
+    assert all(reason.startswith("merged_into:") for _, reason in writer.deleted)
 
 
 @pytest.mark.asyncio
