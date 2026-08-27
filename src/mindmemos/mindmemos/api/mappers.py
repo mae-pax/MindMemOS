@@ -16,7 +16,9 @@ inherit the pipeline input DTOs, so the field mapping is made explicit here.
 from __future__ import annotations
 
 from ..config import get_config
+from ..components.text.pii import sanitize_pii
 from ..errors import BadRequestError
+from ..errors import ConfigNotInitializedError
 from ..typing import (
     AddPipelineAsyncResult,
     AddPipelineInput,
@@ -75,13 +77,24 @@ def to_add_pipeline_input(req: AddRequest) -> AddPipelineInput:
         Add pipeline input with actor fields and trace annotations removed.
     """
 
-    return AddPipelineInput.model_validate(
-        req.model_dump(
-            by_alias=True,
-            exclude={*_ACTOR_FIELDS, *_SKILL_FIELDS},
-            exclude_none=True,
-        )
+    data = req.model_dump(
+        by_alias=True,
+        exclude={*_ACTOR_FIELDS, *_SKILL_FIELDS},
+        exclude_none=True,
     )
+    # Masking defaults ON: absent/uninitialized config means no operator
+    # decision has been made, which is exactly the shipped default.
+    try:
+        security_cfg = getattr(get_config(), "security", None)
+    except ConfigNotInitializedError:
+        security_cfg = None
+    if security_cfg is None or security_cfg.pii_sanitization_enabled:
+        for message in data.get("messages") or []:
+            for key in ("content", "text"):
+                value = message.get(key)
+                if isinstance(value, str) and value:
+                    message[key] = sanitize_pii(value)
+    return AddPipelineInput.model_validate(data)
 
 
 def to_search_pipeline_input(

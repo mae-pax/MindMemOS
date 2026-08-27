@@ -10,6 +10,9 @@ telemetry:
   log_level: INFO
   metric_export_interval_millis: 5000
 
+security:
+  pii_sanitization_enabled: true   # mask email/phone/ID/IP/card in add message texts
+
 auth:
   mode: api_key
   api_key_file: api_keys.yaml

@@ -579,6 +579,12 @@ class KafkaConfig:
 
 
 @dataclass
+class SecurityConfig:
+    pii_sanitization_enabled: bool = field(default=True)
+    """Mask security-class PII (email/phone/ID/IP/card) in add message texts."""
+
+
+@dataclass
 class MemoryConfig:
     telemetry: TelemetryConfig = frozen_field(default_factory=TelemetryConfig)
     """Telemetry configuration for logging and tracing."""
@@ -597,6 +603,9 @@ class MemoryConfig:
 
     auth: AuthConfig = field(default_factory=AuthConfig)
     """HTTP API authentication config."""
+
+    security: SecurityConfig = field(default_factory=SecurityConfig)
+    """Runtime security toggles (PII masking, injection defense)."""
 
     provider_binding: ProviderBindingConfig = field(default_factory=ProviderBindingConfig)
     """Dynamic provider binding config."""

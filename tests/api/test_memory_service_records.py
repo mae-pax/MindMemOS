@@ -43,7 +43,7 @@ def search_config(monkeypatch) -> None:
     config = SearchConfig()
 
     def fake_get_config():
-        return type("Cfg", (), {"algo_config": type("Algo", (), {"search": config})()})()
+        return type("Cfg", (), {"algo_config": type("Algo", (), {"search": config})(), "security": type("Sec", (), {"pii_sanitization_enabled": True})()})()
 
     monkeypatch.setattr(api_mappers, "get_config", fake_get_config)
     monkeypatch.setitem(
@@ -886,7 +886,7 @@ async def test_memory_service_rejects_search_top_k_above_configured_user_limit(m
     search_config = SearchConfig(request_top_k_max=7)
 
     def fake_get_config():
-        return type("Cfg", (), {"algo_config": type("Algo", (), {"search": search_config})()})()
+        return type("Cfg", (), {"algo_config": type("Algo", (), {"search": search_config})(), "security": type("Sec", (), {"pii_sanitization_enabled": True})()})()
 
     monkeypatch.setattr(api_mappers, "get_config", fake_get_config)
     monkeypatch.setitem(
