@@ -135,6 +135,7 @@ class SearchFinalFilter:
         rerank: bool,
         score_threshold: float | None = None,
         truncate: bool = True,
+        moment: datetime | None = None,
     ) -> FinalFilterOutcome:
         """Filter like :meth:`apply` while also exposing rerank scores.
 
@@ -150,6 +151,7 @@ class SearchFinalFilter:
         if not candidates:
             return FinalFilterOutcome(candidates=[], rerank_scores=[], rerank_outcome="disabled")
 
+        candidates = _defense_filtered(_temporal_filtered(candidates, moment=moment))
         result = candidates
         scores: list[float | None] = [None] * len(candidates)
         outcome = "disabled"
