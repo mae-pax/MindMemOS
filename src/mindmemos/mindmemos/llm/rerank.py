@@ -122,6 +122,8 @@ class RerankClient:
         top_n: int,
         **kwargs: Any,
     ) -> RerankResponse:
+        # SiliconFlow returns document=null otherwise, which LiteLLM rejects.
+        kwargs.setdefault("return_documents", True)
         start = perf_counter()
         try:
             resp = await asyncio.wait_for(
