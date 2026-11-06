@@ -71,7 +71,10 @@ async def test_catalog_lists_active_memories_with_page_metadata() -> None:
     assert result.has_more is True
     assert reader.calls[0][0] == "proj-1"
     assert reader.calls[0][2] == 5
-    assert any(condition.field == "status" and condition.value == "active" for condition in reader.calls[0][1].must)
+    assert any(
+        getattr(condition, "field", None) == "status" and condition.value == "active"
+        for condition in reader.calls[0][1].must
+    )
     assert len(reader.count_calls) == 1
 
 
@@ -88,3 +91,83 @@ async def test_catalog_scrolls_active_memories_with_reader_cursor() -> None:
     assert [item.id for item in second.memories] == ["mem-3", "mem-4"]
     assert second.next_cursor is None
     assert reader.calls[1][3] == "2"
+
+
+def _visibility_views() -> list[MemoryView]:
+    def view(memory_id: str, owner: str, visibility: str) -> MemoryView:
+        return MemoryView(
+            memory_id=memory_id,
+            project_id="proj-1",
+            content=memory_id,
+            mem_type="fact",
+            status="active",
+            user_id=owner,
+            visibility=visibility,
+        )
+
+    return [
+        view("alice-private", "alice", "user"),
+        view("alice-shared", "alice", "project"),
+        view("bob-private", "bob", "user"),
+    ]
+
+
+def _visible_ids(filters: SearchFilter, views: list[MemoryView]) -> set[str]:
+    from mindmemos.pipelines.search.vanilla.engine import _memory_matches_filter
+
+    return {v.memory_id for v in views if _memory_matches_filter(v, filters)}
+
+
+def _caller(user_id: str | None) -> MemoryRequestContext:
+    return make_context().model_copy(update={"user_id": user_id})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", ["list", "scroll"])
+async def test_catalog_hides_other_users_private_memories(read) -> None:
+    """Regression: list/scroll filtered only on status, exposing every user's private memories."""
+    views = _visibility_views()
+    reader = FakeReader(views)
+    catalog = MemoryCatalog(reader=reader)
+
+    if read == "list":
+        await catalog.list(MemoryListPipelineInput(page=1, page_size=10), _caller("bob"))
+    else:
+        await catalog.scroll(MemoryScrollPipelineInput(limit=10), _caller("bob"))
+
+    assert _visible_ids(reader.calls[0][1], views) == {"alice-shared", "bob-private"}
+
+
+@pytest.mark.asyncio
+async def test_catalog_anonymous_caller_sees_no_private_memories() -> None:
+    views = _visibility_views()
+    reader = FakeReader(views)
+
+    await MemoryCatalog(reader=reader).list(MemoryListPipelineInput(page=1, page_size=10), _caller(None))
+
+    assert _visible_ids(reader.calls[0][1], views) == {"alice-shared"}
+
+
+@pytest.mark.asyncio
+async def test_catalog_user_filter_narrows_but_never_widens() -> None:
+    """Bob filtering on alice sees alice's shared memories, never her private ones."""
+    views = _visibility_views()
+    reader = FakeReader(views)
+
+    await MemoryCatalog(reader=reader).list(
+        MemoryListPipelineInput(page=1, page_size=10, filters={"user_id": "alice"}), _caller("bob")
+    )
+
+    assert _visible_ids(reader.calls[0][1], views) == {"alice-shared"}
+
+
+@pytest.mark.asyncio
+async def test_catalog_include_inactive_keeps_visibility_guard() -> None:
+    views = _visibility_views()
+    reader = FakeReader(views)
+
+    await MemoryCatalog(reader=reader).list(
+        MemoryListPipelineInput(page=1, page_size=10, include_inactive=True), _caller("bob")
+    )
+
+    assert "alice-private" not in _visible_ids(reader.calls[0][1], views)

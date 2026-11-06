@@ -622,7 +622,9 @@ async def test_vanilla_search_filter_matches_fastapi_filter_without_implicit_cla
     assert "session_id" not in fields
     assert FieldCondition(field="visibility", op="match", value="user") in conditions
     user_conds = [c for c in conditions if c.field == "user_id"]
-    assert [FieldCondition(field="user_id", op="except", values=["user-1"])] == user_conds
+    # Only the guard's ownership tests (other owner / no owner) — never an implicit match.
+    assert FieldCondition(field="user_id", op="except", values=["user-1"]) in user_conds
+    assert all(c.op in ("except", "is_empty") for c in user_conds)
     assert FieldCondition(field="mem_type", op="any", values=["fact"]) in conditions
     assert FieldCondition(field="content", op="text", value="qdrant") in conditions
 

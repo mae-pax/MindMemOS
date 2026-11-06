@@ -475,6 +475,35 @@ def build_tenant_conditions(ctx: MemoryRequestContext) -> list[FieldCondition]:
     return conditions
 
 
+def build_visibility_scope(ctx: MemoryRequestContext) -> SearchFilter:
+    """Hide other users' private memories (force-injected, narrow-not-widen).
+
+    Shared by every public read — search engines and management reads alike —
+    so the rule cannot drift between them. ``visibility`` absent on legacy
+    points evaluates to project-shared: the guard only excludes payloads
+    explicitly marked ``visibility=user`` whose owner differs from the caller.
+    """
+    if ctx.user_id:
+        # Qdrant's MatchExcept does not match points lacking the field, so "owned by someone
+        # else" must name the ownerless case explicitly or ownerless private memories leak.
+        return SearchFilter(
+            must_not=[
+                SearchFilter(
+                    must=[
+                        FieldCondition(field="visibility", op="match", value="user"),
+                        SearchFilter(should=[
+                            FieldCondition(field="user_id", op="except", values=[ctx.user_id]),
+                            FieldCondition(field="user_id", op="is_empty"),
+                        ]),
+                    ]
+                )
+            ]
+        )
+    return SearchFilter(
+        must_not=[FieldCondition(field="visibility", op="match", value="user")]
+    )
+
+
 class RelatedMemoryCandidate(BaseModel):
     """Purpose: One related-memory candidate from a recall channel.
 

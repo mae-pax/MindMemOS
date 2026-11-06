@@ -128,6 +128,7 @@ class VanillaSearchEngine(MemoryDbPipelineMixin):
                 query=inp.query,
                 top_k=recall_size,
                 filters=filters,
+                status_scoped=inp.as_of is not None,
                 mode="rrf",
                 ranking="hybrid",
             )
@@ -154,6 +155,7 @@ class VanillaSearchEngine(MemoryDbPipelineMixin):
                 query=inp.query,
                 top_k=recall_size,
                 filters=filters,
+                status_scoped=inp.as_of is not None,
                 mode="bm25",
                 ranking="score",
             )

@@ -88,6 +88,7 @@ from .memory import (
     TextMessage,
     UrlMessage,
     VectorWrite,
+    build_visibility_scope,
     combine_search_filters,
     search_filter_is_empty,
 )
@@ -323,6 +324,7 @@ __all__ = [
     "Usage",
     "VectorWrite",
     "WrittenMemoryRef",
+    "build_visibility_scope",
     "combine_search_filters",
     "search_filter_is_empty",
     "utc_millis_from_datetime",

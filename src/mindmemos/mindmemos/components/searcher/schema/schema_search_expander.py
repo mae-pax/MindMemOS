@@ -178,6 +178,7 @@ class SchemaSearchExpander(SearchStrategy, EntityHydrator):
                 entity_results,
                 prop_filter,
                 entity_manager=_project_em,
+                memory_filters=search_filter,
             )
             _shrink_a1_elapsed = _time.monotonic() - _shrink_a1_t0
             logger.info("multi_hop_shrink_done", count=len(entity_results), wall_time_s=round(_shrink_a1_elapsed, 2))
@@ -261,6 +262,7 @@ class SchemaSearchExpander(SearchStrategy, EntityHydrator):
                         new_entities,
                         prop_filter,
                         entity_manager=_project_em,
+                        memory_filters=search_filter,
                     )
                     logger.info(
                         "multi_hop_expand_shrink",
@@ -333,6 +335,7 @@ class SchemaSearchExpander(SearchStrategy, EntityHydrator):
         entities: list[TemporalEntity],
         prop_filter: dict[str, list[str]],
         entity_manager: EntityManager | None = None,
+        memory_filters: SearchFilter | None = None,
     ) -> list[TemporalEntity]:
         """Shrink entity properties using a dynamic per-entity budget."""
         if not entities:
@@ -397,6 +400,7 @@ class SchemaSearchExpander(SearchStrategy, EntityHydrator):
                             "top_k": self.config.property.top_k,
                         },
                         higher_order_ratio=self.config.property.higher_order_ratio,
+                        memory_filters=memory_filters,
                     )
                 )
 

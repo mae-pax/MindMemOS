@@ -366,6 +366,11 @@ class MemoryDbSearchQuery(BaseModel):
     include_content: bool = False
     include_patches: bool = True
     """Deprecated compatibility field; search engines own patch enrichment."""
+    status_scoped: bool = False
+    """``filters`` already carry the status scope (as_of replay admits superseded archived versions).
+
+    When false the reader forces ``status=active``, the safe default for every other caller.
+    """
 
 
 class MemoryDbSearchHit(BaseModel):

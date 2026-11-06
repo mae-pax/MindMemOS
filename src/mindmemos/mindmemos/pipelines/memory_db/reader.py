@@ -194,6 +194,13 @@ def _active_memory_filter(filters: SearchFilter | None = None) -> SearchFilter:
     return combine_search_filters(ACTIVE_MEMORY_FILTER, filters) or ACTIVE_MEMORY_FILTER
 
 
+def _memory_query_filter(req: MemoryDbSearchQuery) -> SearchFilter:
+    """Active-only unless the caller built its own status scope (as_of replay)."""
+    if req.status_scoped and req.filters is not None:
+        return req.filters
+    return _active_memory_filter(req.filters)
+
+
 def _memory_rel_type_fragment(edge_filter: MemoryEdgeFilter) -> str:
     rel_types = tuple(dict.fromkeys(edge_filter.rel_types or (REL_RELATES_TO,)))
     invalid = [rel_type for rel_type in rel_types if rel_type not in _ALLOWED_MEMORY_REL_TYPES]
@@ -797,7 +804,7 @@ class MemoryDbReader:
         hits = await self._clients.qdrant.search_memory_dense(
             ctx.project_id,
             query_vector,
-            filter_=search_filter_to_qdrant(ctx, _active_memory_filter(req.filters)),
+            filter_=search_filter_to_qdrant(ctx, _memory_query_filter(req)),
             limit=req.top_k,
         )
         result = to_search_result(req.query, hits)
@@ -865,7 +872,7 @@ class MemoryDbReader:
         hits = await self._clients.qdrant.search_memory_sparse(
             ctx.project_id,
             SparseVectorData(indices=indices, values=values),
-            filter_=search_filter_to_qdrant(ctx, _active_memory_filter(req.filters)),
+            filter_=search_filter_to_qdrant(ctx, _memory_query_filter(req)),
             limit=req.top_k,
         )
         result = to_search_result(req.query, hits)
@@ -888,7 +895,7 @@ class MemoryDbReader:
             ctx.project_id,
             dense_vector,
             _to_sparse_vector_data(sparse_vector),
-            filter_=search_filter_to_qdrant(ctx, _active_memory_filter(req.filters)),
+            filter_=search_filter_to_qdrant(ctx, _memory_query_filter(req)),
             limit=req.top_k,
             dense_limit=dense_limit,
             sparse_limit=sparse_limit,
@@ -902,7 +909,7 @@ class MemoryDbReader:
 
         records, _ = await self._clients.qdrant.scroll_memories(
             ctx.project_id,
-            filter_=search_filter_to_qdrant(ctx, _active_memory_filter(req.filters)),
+            filter_=search_filter_to_qdrant(ctx, _memory_query_filter(req)),
             limit=req.top_k,
         )
         memories = [to_memory_view_from_record(record) for record in records]

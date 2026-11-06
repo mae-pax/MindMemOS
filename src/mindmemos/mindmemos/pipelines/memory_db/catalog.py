@@ -15,6 +15,7 @@ from ...typing import (
     MemorySearchItem,
     MemoryView,
     SearchFilter,
+    build_visibility_scope,
 )
 from ..utils import format_datetime, format_memory_event_time, format_source_timestamp
 from .reader import MemoryDbReader
@@ -32,7 +33,7 @@ class MemoryCatalog:
         limit_kwargs = {"limit": inp.top_k} if inp.top_k is not None else {}
         memories, _ = await self.reader.list_memories(
             context,
-            filters=_active_filter(inp),
+            filters=_active_filter(inp, context),
             **limit_kwargs,
         )
         return GetPipelineResult(
@@ -48,7 +49,7 @@ class MemoryCatalog:
     ) -> MemoryListPipelineResult:
         """Return a management page from the project-scoped catalog."""
 
-        filters = _active_filter(inp)
+        filters = _active_filter(inp, context)
         offset = (inp.page - 1) * inp.page_size
         read_limit = offset + inp.page_size + 1
         memories, _ = await self.reader.list_memories(
@@ -78,7 +79,7 @@ class MemoryCatalog:
 
         memories, next_cursor = await self.reader.list_memories(
             context,
-            filters=_active_filter(inp),
+            filters=_active_filter(inp, context),
             limit=inp.limit,
             cursor=inp.cursor,
         )
@@ -90,15 +91,14 @@ class MemoryCatalog:
         )
 
 
-def _active_filter(inp: GetPipelineInput) -> SearchFilter:
+def _active_filter(inp: GetPipelineInput, ctx: MemoryRequestContext) -> SearchFilter:
+    """Caller DSL plus the always-on scope: visibility guard, and active-only unless asked otherwise."""
     base = parse_search_dsl(inp.filters)
-    if getattr(inp, "include_inactive", False):
-        return base
+    scope: list[FieldCondition | SearchFilter] = [build_visibility_scope(ctx)]
+    if not getattr(inp, "include_inactive", False):
+        scope.append(FieldCondition(field="status", op="match", value="active"))
     return SearchFilter(
-        must=[
-            *base.must,
-            FieldCondition(field="status", op="match", value="active"),
-        ],
+        must=[*base.must, *scope],
         should=base.should,
         must_not=base.must_not,
     )

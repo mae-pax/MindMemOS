@@ -13,7 +13,7 @@ from typing import Any
 
 from ....llm import EmbedClient, RerankClient
 from ....logging import get_logger
-from ....typing import MemoryRequestContext
+from ....typing import MemoryRequestContext, SearchFilter
 from ...memory_modeling.schema import EntityManager, PropertyEntry, TemporalEntity
 from ...text import SparseVectorEncoder, TextPreprocessor
 from ..rerank import rerank
@@ -37,6 +37,7 @@ async def schema_search_entity_local_shrink(
     top_m: int = 10,
     hybrid_config: dict | None = None,
     higher_order_ratio: float = 0.0,
+    memory_filters: SearchFilter | None = None,
 ) -> TemporalEntity:
     """Entity self-retrieval: decide which properties to disclose.
 
@@ -58,6 +59,7 @@ async def schema_search_entity_local_shrink(
         entity_manager: Optional entity schema manager for higher-order split.
         top_m: Number of top properties to return.
         hybrid_config: Hybrid recall configuration (recall_size, rrf_k, top_k).
+        memory_filters: Caller scope (visibility, status) every property recall must honor.
         higher_order_ratio: Ratio of budget allocated to higher-order properties.
 
     Returns:
@@ -133,6 +135,7 @@ async def schema_search_entity_local_shrink(
                 embed_client=embed_client,
                 text_preprocessor=text_preprocessor,
                 sparse_encoder=sparse_encoder,
+                memory_filters=memory_filters,
             )
             _dual_recall_elapsed = _time.monotonic() - _dual_recall_t0
             logger.info(
@@ -221,6 +224,7 @@ async def schema_search_entity_local_shrink(
                         query=user_query,
                         entity_id=entity.entity_id,
                         limit=recall_size,
+                        filters=memory_filters,
                     )
                     logger.info("shrink_vector_recall", entity_name=entity.name, count=len(results))
                     return results
@@ -238,6 +242,7 @@ async def schema_search_entity_local_shrink(
                         query=user_query,
                         entity_id=entity.entity_id,
                         limit=recall_size,
+                        filters=memory_filters,
                     )
                     logger.info("shrink_bm25_recall", entity_name=entity.name, count=len(results))
                     return results
@@ -432,6 +437,7 @@ async def _dual_recall(
     text_preprocessor: TextPreprocessor | None = None,
     sparse_encoder: SparseVectorEncoder | None = None,
     property_recall: PropertyRecall | None = None,
+    memory_filters: SearchFilter | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Perform unified dual-path recall (vector + BM25) for a single entity."""
     recall_component = property_recall or PropertyRecall(
@@ -450,6 +456,7 @@ async def _dual_recall(
                 query=user_query,
                 entity_id=entity.entity_id,
                 limit=recall_size,
+                filters=memory_filters,
             )
         except Exception as e:
             logger.warning("dual_recall_vector_failed", entity_name=entity.name, error=str(e))
@@ -464,6 +471,7 @@ async def _dual_recall(
                 query=user_query,
                 entity_id=entity.entity_id,
                 limit=recall_size,
+                filters=memory_filters,
             )
         except Exception as e:
             logger.warning("dual_recall_bm25_failed", entity_name=entity.name, error=str(e))

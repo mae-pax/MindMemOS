@@ -212,6 +212,122 @@ async def test_schema_search_engine_falls_back_to_direct_memory_when_schema_resu
     assert fallback_call["query"].top_k == 3
     assert fallback_call["query"].mode == "bm25"
     assert fallback_call["query"].ranking == "score"
-    assert fallback_call["query"].filters is None
+    # Always scoped (visibility + validity); see test_schema_memory_fallback_is_scoped.
+    assert fallback_call["query"].filters is not None
     assert fallback_call["indices"]
     assert fallback_call["values"]
+
+
+def _schema_engine(expander, reader=None) -> SchemaSearchEngine:
+    search_config = SearchConfig()
+    engine = SchemaSearchEngine(
+        search_config=search_config,
+        llm_client=SimpleNamespace(),
+        embed_client=SimpleNamespace(),
+        rerank_client=None,
+        entity_manager=FakeEntityManager(),
+        db_reader=reader or SimpleNamespace(),
+        db_writer=SimpleNamespace(),
+    )
+    engine._query_builder = FakeQueryBuilder(
+        current_time_mode=search_config.schema_search.current_time_mode,
+        min_time_window_days=search_config.schema_search.min_time_window_days,
+    )
+    engine._expander = expander
+    return engine
+
+
+def _property_memories() -> list[MemoryView]:
+    from datetime import timedelta
+
+    def view(memory_id: str, owner: str, visibility: str, **extra) -> MemoryView:
+        return MemoryView(
+            memory_id=memory_id,
+            project_id="proj-1",
+            content=memory_id,
+            mem_type="fact",
+            status="active",
+            user_id=owner,
+            visibility=visibility,
+            **extra,
+        )
+
+    return [
+        view("alice-private", "alice", "user"),
+        view("alice-shared", "alice", "project"),
+        view("bob-private", "bob", "user"),
+        view("expired", "bob", "project", validate_to=datetime.now(UTC) - timedelta(days=1)),
+    ]
+
+
+def _visible(filters) -> set[str]:
+    from mindmemos.pipelines.search.vanilla.engine import _memory_matches_filter
+
+    assert filters is not None, "schema search must always pass a scoped memory filter"
+    return {m.memory_id for m in _property_memories() if _memory_matches_filter(m, filters)}
+
+
+def _bob() -> MemoryRequestContext:
+    return make_context().model_copy(update={"user_id": "bob"})
+
+
+@pytest.mark.asyncio
+async def test_schema_search_scopes_property_memories_by_visibility_and_validity(config_scope) -> None:
+    """Regression: schema search applied neither the visibility guard nor the validity window."""
+    expander = FakeExpander()
+
+    await _schema_engine(expander).search_candidates(
+        SearchPipelineInput(query="salary", search_pipeline="schema", top_k=5), _bob()
+    )
+
+    assert _visible(expander.calls[0]["search_filter"]) == {"alice-shared", "bob-private"}
+
+
+@pytest.mark.asyncio
+async def test_schema_search_user_filter_cannot_widen_to_others_private(config_scope) -> None:
+    """Filtering on alice rewrites the schema context user; the guard must still use the caller."""
+    expander = FakeExpander()
+
+    await _schema_engine(expander).search_candidates(
+        SearchPipelineInput(query="salary", search_pipeline="schema", top_k=5, filters={"user_id": "alice"}),
+        _bob(),
+    )
+
+    assert _visible(expander.calls[0]["search_filter"]) == {"alice-shared"}
+
+
+@pytest.mark.asyncio
+async def test_schema_memory_fallback_is_scoped(config_scope) -> None:
+    reader = FakeFallbackReader()
+
+    await _schema_engine(EmptyExpander(), reader).search_candidates(
+        SearchPipelineInput(query="Qdrant", search_pipeline="schema", top_k=3), _bob()
+    )
+
+    assert _visible(reader.calls[0]["query"].filters) == {"alice-shared", "bob-private"}
+
+
+@pytest.mark.asyncio
+async def test_schema_search_keeps_future_dated_property_memories(config_scope) -> None:
+    """Property validate_from is the LLM-extracted property time ("moves next month"), not a
+    validity start; schema search must not hide it behind the wall-clock window."""
+    from datetime import timedelta
+
+    from mindmemos.pipelines.search.vanilla.engine import _memory_matches_filter
+
+    expander = FakeExpander()
+    await _schema_engine(expander).search_candidates(
+        SearchPipelineInput(query="moving", search_pipeline="schema", top_k=5), _bob()
+    )
+
+    upcoming = MemoryView(
+        memory_id="upcoming",
+        project_id="proj-1",
+        content="moves to Berlin next month",
+        mem_type="fact",
+        status="active",
+        user_id="bob",
+        visibility="project",
+        validate_from=datetime.now(UTC) + timedelta(days=30),
+    )
+    assert _memory_matches_filter(upcoming, expander.calls[0]["search_filter"])

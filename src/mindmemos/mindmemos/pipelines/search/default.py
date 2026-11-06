@@ -56,6 +56,7 @@ class DefaultSearchEngine(MemoryDbPipelineMixin):
             query=inp.query,
             top_k=inp.top_k or get_config().algo_config.search.default.top_k,
             filters=_request_filter(inp, context),
+            status_scoped=inp.as_of is not None,
             mode="bm25",
             ranking="score",
         )

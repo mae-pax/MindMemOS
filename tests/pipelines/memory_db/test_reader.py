@@ -479,3 +479,48 @@ def _entity_record(entity_id: str, *, user_id: str) -> SimpleNamespace:
             "metadata": {},
         }
     )
+
+
+@pytest.mark.asyncio
+async def test_memory_searches_honor_caller_status_scope_for_as_of_replay():
+    """A query that carries its own status scope (as_of replay) must not get active-only forced on top.
+
+    Regression: the reader ANDed ``status=active`` under every memory search, so as_of replay
+    could never return superseded (archived, validity-closed) versions in real Qdrant.
+    """
+    qdrant = FakeQdrant(record=None)
+    reader = MemoryDbReader(clients=SimpleNamespace(qdrant=qdrant, neo4j=SimpleNamespace()))
+    ctx = make_context()
+    from datetime import UTC, datetime
+
+    from mindmemos.pipelines.search.scope import default_scope
+    from mindmemos.typing.memory import SearchFilter
+
+    replay_scope = SearchFilter(must=default_scope(ctx, now=datetime(2026, 8, 15, tzinfo=UTC)))
+    query = MemoryDbSearchQuery(query="q", top_k=3, filters=replay_scope, status_scoped=True)
+
+    await reader.search_dense(ctx, query, query_vector=[1.0, 0.0])
+    await reader.search_sparse(ctx, query, indices=[1], values=[1.0])
+    await reader.search_hybrid(
+        ctx,
+        query,
+        dense_vector=[1.0, 0.0],
+        sparse_vector=SparseVector(indices=[1], values=[1.0], model="test", hash_dim=128),
+    )
+
+    assert not _filter_has_status_active(qdrant.memory_dense_searches[0][2])
+    assert not _filter_has_status_active(qdrant.memory_sparse_searches[0][2])
+    assert not _filter_has_status_active(qdrant.memory_hybrid_searches[0][3])
+
+
+@pytest.mark.asyncio
+async def test_status_scoped_without_filters_still_forces_active():
+    """The flag alone never widens: no caller scope means the active-only default applies."""
+    qdrant = FakeQdrant(record=None)
+    reader = MemoryDbReader(clients=SimpleNamespace(qdrant=qdrant, neo4j=SimpleNamespace()))
+
+    await reader.search_sparse(
+        make_context(), MemoryDbSearchQuery(query="q", top_k=3, status_scoped=True), indices=[1], values=[1.0]
+    )
+
+    assert _filter_has_status_active(qdrant.memory_sparse_searches[0][2])

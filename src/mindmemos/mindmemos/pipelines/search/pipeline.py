@@ -81,6 +81,7 @@ class SearchPipelineImpl(MemoryDbPipelineMixin):
                 top_k=inp.top_k,
                 rerank=inp.rerank and _strategy_allows_rerank(strategy),
                 score_threshold=inp.score_threshold,
+                moment=inp.as_of,
             )
         else:
             memories = await self._search_with_retention(inp, strategy=strategy, candidates=candidates)

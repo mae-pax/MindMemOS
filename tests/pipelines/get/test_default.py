@@ -77,7 +77,7 @@ async def test_get_returns_hydrated_memory_items() -> None:
     assert limit == 5
     assert cursor is None
     # An "active" status condition is always appended to the parsed filter.
-    assert any(cond.field == "status" and cond.value == "active" for cond in sent_filter.must)
+    assert any(getattr(cond, "field", None) == "status" and cond.value == "active" for cond in sent_filter.must)
     assert result.status == "ok"
     assert result.message is None
     assert len(result.memories) == 1
@@ -228,3 +228,26 @@ async def test_scroll_returns_next_cursor() -> None:
     assert first.next_cursor == "2"
     assert [item.id for item in second.memories] == ["mem-3", "mem-4"]
     assert second.next_cursor is None
+
+
+@pytest.mark.asyncio
+async def test_get_by_id_hides_other_users_private_memory() -> None:
+    """Regression: /get filtered only on status, so a known id exposed a private memory."""
+    from mindmemos.pipelines.search.vanilla.engine import _memory_matches_filter
+
+    private = MemoryView(
+        memory_id="mem-private",
+        project_id="proj-1",
+        content="Alice's salary.",
+        mem_type="fact",
+        status="active",
+        user_id="alice",
+        visibility="user",
+    )
+    reader = FakeReader([private])
+    pipeline = DefaultGetPipeline(db_reader=reader, db_writer=FakeWriter())
+    bob = make_context().model_copy(update={"user_id": "bob"})
+
+    await pipeline.get(GetPipelineInput(filters={"memory_id": "mem-private"}), bob)
+
+    assert not _memory_matches_filter(private, reader.calls[0][1])

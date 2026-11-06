@@ -26,10 +26,12 @@ from ....typing import (
     MemorySearchItem,
     SearchFilter,
     SearchPipelineInput,
+    combine_search_filters,
 )
 from ...base import MemoryDbPipelineMixin
 from ...utils import format_datetime, format_memory_event_time, format_source_timestamp
 from ..base import SearchEngineOptions
+from ..scope import schema_scope
 
 
 class SchemaSearchEngine(MemoryDbPipelineMixin):
@@ -119,6 +121,12 @@ class SchemaSearchEngine(MemoryDbPipelineMixin):
         )
 
         parsed_filters = parse_schema_search_filters(inp.filters, context)
+        # Property memories get the always-on visibility/status scope. Scoped on the caller context:
+        # request filters may rewrite parsed_filters.context.user_id, which must narrow results but
+        # never decide whose private memories are visible.
+        memory_filter = combine_search_filters(
+            SearchFilter(must=schema_scope(context)), parsed_filters.memory_filter
+        )
         property_filter = query_builder.all_property_filter(entity_schema=project_entity_schema)
         initial_time_window = None
         if not parsed_filters.has_time_filter:
@@ -140,7 +148,7 @@ class SchemaSearchEngine(MemoryDbPipelineMixin):
             entity_types=list(property_filter.keys()) or None,
             property_filter=property_filter,
             time_window=initial_time_window,
-            search_filter=parsed_filters.memory_filter,
+            search_filter=memory_filter,
             entity_search_filter=parsed_filters.entity_filter,
             num_hops=options.num_hops if options and options.num_hops is not None else schema_cfg.multi_hop,
             use_reranker=options.use_reranker if options else None,
@@ -149,7 +157,7 @@ class SchemaSearchEngine(MemoryDbPipelineMixin):
         )
         if not entities:
             return await self._search_memory_fallback(
-                inp, parsed_filters.context, parsed_filters.memory_filter, options
+                inp, parsed_filters.context, memory_filter, options
             )
 
         return [
