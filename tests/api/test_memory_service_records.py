@@ -984,3 +984,61 @@ async def test_memory_service_feedback_requires_user_id() -> None:
 
     with pytest.raises(BadRequestError, match="user_id"):
         await service.feedback(make_context(), FeedbackRequest(mode="sync"))
+
+
+class RecordingGetPipeline:
+    def __init__(self) -> None:
+        self.contexts: list[MemoryRequestContext] = []
+
+    async def get(self, inp, context):
+        from mindmemos.typing.service import GetPipelineResult
+
+        self.contexts.append(context)
+        return GetPipelineResult(status="ok", memories=[], message=None)
+
+
+@pytest.mark.asyncio
+async def test_get_carries_caller_user_id_so_owners_see_their_private_memories() -> None:
+    """Regression: /get had no actor identity, so the visibility guard hid even the caller's own memories."""
+    from mindmemos.api.schemas import GetRequest
+
+    pipeline = RecordingGetPipeline()
+    service = MemoryService(get_pipeline=pipeline, delete_pipeline=UnusedPipeline(), update_pipeline=UnusedPipeline())
+
+    await service.get(make_context(), GetRequest(filters={"memory_id": "m-1"}, user_id="alice"))
+
+    assert pipeline.contexts[0].user_id == "alice"
+
+
+@pytest.mark.asyncio
+async def test_get_without_user_id_stays_anonymous() -> None:
+    from mindmemos.api.schemas import GetRequest
+
+    pipeline = RecordingGetPipeline()
+    service = MemoryService(get_pipeline=pipeline, delete_pipeline=UnusedPipeline(), update_pipeline=UnusedPipeline())
+
+    await service.get(make_context(), GetRequest(filters={"memory_id": "m-1"}))
+
+    assert pipeline.contexts[0].user_id is None
+
+
+@pytest.mark.asyncio
+async def test_schema_add_rejects_user_visibility_through_the_add_entrypoint() -> None:
+    """End-to-end through MemoryService.add (not just the helper): schema + visibility=user -> 400."""
+    from mindmemos.errors import ApiError
+
+    recorder = FakeRecorder()
+    pipeline = FakeAddPipeline()
+    service = make_service(add_pipeline=pipeline, add_pipeline_name="schema_add", operation_recorder=recorder)
+    schema_ctx = AuthContext(
+        request_id="req-schema", account_id="acc-1", project_id="proj-1", api_key_uuid="key-1",
+        memory_algorithm="schema",
+    )
+
+    with pytest.raises(ApiError) as exc_info:
+        await service.add(schema_ctx, add_request().model_copy(update={"visibility": "user"}))
+
+    assert exc_info.value.code == "add.visibility_unsupported"
+    assert exc_info.value.status_code == 400
+    assert pipeline.sync_calls == []
+    assert recorder.add_calls == []

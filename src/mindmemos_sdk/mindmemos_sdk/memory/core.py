@@ -144,10 +144,11 @@ class MemoryCore:
         *,
         filters: dict[str, Any] | None = None,
         top_k: int | None = None,
+        user_id: str | None = None,
     ) -> MemoryRequest[GetResult]:
         return MemoryRequest(
             path="/v1/memory/get",
-            body=build_get_body(filters=filters, top_k=top_k),
+            body=build_get_body(filters=filters, top_k=top_k, user_id=user_id or self._defaults.user_id),
             parse=parse_get_result,
         )
 

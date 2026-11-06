@@ -133,9 +133,10 @@ class AsyncMemoryClient:
         *,
         filters: dict[str, Any] | None = None,
         top_k: int | None = None,
+        user_id: str | None = None,
     ) -> GetResult:
         """List or filter memories in the current project."""
-        request = self._core.get(filters=filters, top_k=top_k)
+        request = self._core.get(filters=filters, top_k=top_k, user_id=user_id)
         envelope = await self._transport.post_envelope(request.path, json=request.body)
         return request.parse(envelope)
 

@@ -954,8 +954,8 @@ class TestEndToEnd:
         assert all(r.project_id == "proj-isolated" for r in plan.relationships)
 
     @pytest.mark.asyncio
-    async def test_update_hint_returns_event_without_db_write(self):
-        """UPDATE action produces an 'update' event; DB write deferred until Phase 4."""
+    async def test_update_hint_writes_new_version(self):
+        """UPDATE action produces an 'update' event pointing at a freshly written version."""
         extractor_result = MemoryExtractionResult(
             memories=[
                 ExtractedMemoryCandidate(
@@ -1012,11 +1012,11 @@ class TestEndToEnd:
         assert result.memories[0].operation == "update"
         assert result.memories[0].content == "User moved to Shanghai."
 
-        # UPDATE produces no new memories/vectors, but the source record must
-        # still be persisted so the EXTRACTED_FROM edge has a valid target.
+        # The correction is a new memory; the source record backs its EXTRACTED_FROM edge.
         plan = writer.calls[0].plan
-        assert plan.memories == []
-        assert plan.vectors == []
+        assert [m.content for m in plan.memories] == ["User moved to Shanghai."]
+        assert result.memories[0].memory_id == plan.memories[0].memory_id
+        assert len(plan.vectors) == 1
         assert plan.sources, "SourceWrite must be persisted for UPDATE actions"
 
 
@@ -1287,11 +1287,11 @@ class TestMergeBranch:
 
 
 class TestUpdateConsistency:
-    """Verify UPDATE action recomputes vectors, refreshes metadata, and syncs Neo4j."""
+    """Verify the UPDATE version is vectorized and indexed like any new memory."""
 
     @pytest.mark.asyncio
     async def test_update_recomputes_dense_vector(self):
-        """UPDATE: the update command carries a new dense vector for the updated content."""
+        """UPDATE: the new version gets a dense vector for the corrected content."""
         extraction = MemoryExtractionResult(
             memories=[
                 ExtractedMemoryCandidate(
@@ -1312,22 +1312,22 @@ class TestUpdateConsistency:
             reader=_reader_with_active_memories("mem-old"),
         )
 
-        _, _, update_commands = await builder.build(
+        plan, _, update_commands = await builder.build(
             AddPipelineInput(messages=[{"text": "I moved to Shanghai."}]),
             make_context(),
         )
 
-        assert len(update_commands) == 1
-        cmd = update_commands[0]
-        assert cmd.memory_id == "mem-old"
-        assert cmd.content == "User moved to Shanghai."
-        assert cmd.dense_vector is not None
-        assert len(cmd.dense_vector) == 4
+        assert [cmd.memory_id for cmd in update_commands] == ["mem-old"]
+        assert update_commands[0].dense_vector is None
+        new_id = plan.memories[0].memory_id
+        vector = next(v for v in plan.vectors if v.memory_id == new_id)
+        assert vector.semantic_vector is not None
+        assert len(vector.semantic_vector) == 4
         assert len(embed.calls) == 1
 
     @pytest.mark.asyncio
     async def test_update_refreshes_derived_metadata(self):
-        """UPDATE: metadata_patch includes refreshed content_hash, bm25_text, tokens, lang."""
+        """UPDATE: the new version carries derived metadata for its own content."""
         extraction = MemoryExtractionResult(
             memories=[
                 ExtractedMemoryCandidate(
@@ -1345,24 +1345,21 @@ class TestUpdateConsistency:
             reader=_reader_with_active_memories("mem-old"),
         )
 
-        _, _, update_commands = await builder.build(
+        plan, _, _ = await builder.build(
             AddPipelineInput(messages=[{"text": "I moved to Shanghai."}]),
             make_context(),
         )
 
-        assert len(update_commands) == 1
-        cmd = update_commands[0]
-        patch = cmd.metadata_patch
-        assert "content_hash" in patch
-        assert "bm25_text" in patch
-        assert "tokens" in patch
-        assert "lang" in patch
-        assert "last_updated_request_id" in patch
-        assert "last_updated_at" in patch
+        metadata = plan.memories[0].metadata
+        assert "content_hash" in metadata
+        assert "bm25_text" in metadata
+        assert "tokens" in metadata
+        assert "lang" in metadata
+        assert metadata["supersedes"] == "mem-old"
 
     @pytest.mark.asyncio
     async def test_update_carries_sparse_vector(self):
-        """UPDATE: the update command carries sparse BM25 vector data."""
+        """UPDATE: the new version gets sparse BM25 vector data."""
         extraction = MemoryExtractionResult(
             memories=[
                 ExtractedMemoryCandidate(
@@ -1380,19 +1377,18 @@ class TestUpdateConsistency:
             reader=_reader_with_active_memories("mem-old"),
         )
 
-        _, _, update_commands = await builder.build(
+        plan, _, _ = await builder.build(
             AddPipelineInput(messages=[{"text": "I moved to Shanghai."}]),
             make_context(),
         )
 
-        cmd = update_commands[0]
-        assert cmd.sparse_vectors is not None
-        assert "bm25_indices" in cmd.sparse_vectors
-        assert "bm25_values" in cmd.sparse_vectors
+        vector = next(v for v in plan.vectors if v.memory_id == plan.memories[0].memory_id)
+        assert vector.bm25_indices
+        assert len(vector.bm25_indices) == len(vector.bm25_values)
 
     @pytest.mark.asyncio
-    async def test_update_signals_graph_content_sync(self):
-        """UPDATE: graph_content_sync is True so Neo4j node content will be updated."""
+    async def test_update_leaves_superseded_graph_node_untouched(self):
+        """UPDATE: the superseded node keeps its content; only its status is archived."""
         extraction = MemoryExtractionResult(
             memories=[
                 ExtractedMemoryCandidate(
@@ -1416,7 +1412,8 @@ class TestUpdateConsistency:
         )
 
         cmd = update_commands[0]
-        assert cmd.graph_content_sync is True
+        assert cmd.graph_content_sync is False
+        assert cmd.status == "archived"
 
 
 class TestMergeArchiveConsistency:
@@ -1497,3 +1494,246 @@ class TestMergeArchiveConsistency:
         assert meta["planner_action"] == "MERGE"
         assert meta["merged_from"] == ["mem-a", "mem-b"]
         assert "entity_count" in meta
+
+
+class TestUpdateVersionsInsteadOfOverwriting:
+    """UPDATE writes a new version and archives the superseded one (bi-temporal).
+
+    Regression: UPDATE used to rewrite the target in place *and* stamp
+    ``validate_to=now`` on it, so the corrected content vanished from every
+    default search the moment it was written, and the old content was lost.
+    """
+
+    @staticmethod
+    def _update_extraction() -> MemoryExtractionResult:
+        return MemoryExtractionResult(
+            memories=[
+                ExtractedMemoryCandidate(
+                    ref_id="m1",
+                    content="User moved to Berlin.",
+                    mem_type="fact",
+                    confidence=0.9,
+                    action_hint="update",
+                    target_memory_id="mem-old",
+                    reason="contradicts existing memory",
+                )
+            ],
+        )
+
+    async def _run(self):
+        writer = FakeWriter()
+        pipeline = VanillaAddPipeline(
+            db_reader=_reader_with_active_memories("mem-old"),
+            db_writer=writer,
+            memory_extractor=FakeExtractor(self._update_extraction()),
+            text_config=TEXT_CONFIG,
+            consistency="fast",
+            llm_client=None,
+            embed_client=None,
+        )
+        result = await pipeline.add_sync(
+            AddPipelineInput(messages=[{"text": "I moved to Berlin."}], timestamp=1683504000000),
+            make_context(),
+        )
+        return result, writer
+
+    @pytest.mark.asyncio
+    async def test_update_writes_new_current_version(self):
+        result, writer = await self._run()
+
+        plan = writer.calls[0].plan
+        assert len(plan.memories) == 1
+        new_version = plan.memories[0]
+        assert new_version.memory_id != "mem-old"
+        assert new_version.content == "User moved to Berlin."
+        assert new_version.validate_to is None
+        assert new_version.parent_ids == ["mem-old"]
+        assert new_version.metadata["planner_action"] == "UPDATE"
+        assert new_version.metadata["supersedes"] == "mem-old"
+        assert [v.memory_id for v in plan.vectors] == [new_version.memory_id]
+
+        event = result.memories[0]
+        assert event.operation == "update"
+        assert event.memory_id == new_version.memory_id
+        assert "mem-old" in event.related_memory_ids
+
+    @pytest.mark.asyncio
+    async def test_update_archives_superseded_version_without_rewriting_it(self):
+        _, writer = await self._run()
+
+        commands = [call.command for call in writer.update_calls]
+        assert len(commands) == 1
+        archive = commands[0]
+        assert archive.memory_id == "mem-old"
+        assert archive.status == "archived"
+        assert archive.content is None
+        assert archive.dense_vector is None
+        assert archive.payload_patch.get("validate_to") is not None
+        new_id = writer.calls[0].plan.memories[0].memory_id
+        assert archive.metadata_patch["archived_reason"] == "updated"
+        assert archive.metadata_patch["superseded_by"] == new_id
+
+    @pytest.mark.asyncio
+    async def test_update_links_new_version_to_old_with_derived_from(self):
+        _, writer = await self._run()
+
+        plan = writer.calls[0].plan
+        new_id = plan.memories[0].memory_id
+        derived = [rel for rel in plan.relationships if rel.rel_type == "DERIVED_FROM"]
+        assert [(rel.source.node_id, rel.target.node_id) for rel in derived] == [(new_id, "mem-old")]
+        extracted = [rel for rel in plan.relationships if rel.rel_type == "EXTRACTED_FROM"]
+        assert {rel.source.node_id for rel in extracted} == {new_id}
+
+    @pytest.mark.asyncio
+    async def test_new_version_inherits_lineage_root_of_superseded_memory(self):
+        reader = _reader_with_active_memories("mem-old")
+        reader.listed_memories[0] = reader.listed_memories[0].model_copy(update={"root_id": ["mem-root"]})
+        reader.sparse_hits[0] = reader.sparse_hits[0].model_copy(update={"memory": reader.listed_memories[0]})
+        writer = FakeWriter()
+        pipeline = VanillaAddPipeline(
+            db_reader=reader,
+            db_writer=writer,
+            memory_extractor=FakeExtractor(self._update_extraction()),
+            text_config=TEXT_CONFIG,
+            consistency="fast",
+            llm_client=None,
+            embed_client=None,
+        )
+        await pipeline.add_sync(AddPipelineInput(messages=[{"text": "I moved to Berlin."}]), make_context())
+
+        assert writer.calls[0].plan.memories[0].root_id == ["mem-root"]
+
+
+class TestUpdateVersionTimelineIsContiguous:
+    """The superseded version ends exactly where the new one starts, at the write instant.
+
+    Regression: the new version started at the message event time while the old one ended at
+    the write clock, so an as_of between the two returned both versions (or, for a future event
+    time, the corrected content was missing from default search).
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("event_ms", [1683504000000, 4102444800000])  # 2023-05-08 (past), 2100-01-01 (future)
+    async def test_new_version_starts_when_superseded_version_ends(self, event_ms):
+        writer = FakeWriter()
+        pipeline = VanillaAddPipeline(
+            db_reader=_reader_with_active_memories("mem-old"),
+            db_writer=writer,
+            memory_extractor=FakeExtractor(TestUpdateVersionsInsteadOfOverwriting._update_extraction()),
+            text_config=TEXT_CONFIG,
+            consistency="fast",
+            llm_client=None,
+            embed_client=None,
+        )
+        before = datetime.now(UTC)
+        await pipeline.add_sync(
+            AddPipelineInput(messages=[{"text": "I moved to Berlin."}], timestamp=event_ms), make_context()
+        )
+        after = datetime.now(UTC)
+
+        new_version = writer.calls[0].plan.memories[0]
+        archive = writer.update_calls[0].command
+        assert new_version.validate_from == archive.payload_patch["validate_to"]
+        assert before <= new_version.validate_from <= after
+
+
+class _ArchiveFailsWriter(FakeWriter):
+    """Writes succeed; archiving the superseded memory fails like a Qdrant patch error would.
+
+    Mirrors MemoryDbWriter: a failing update is re-raised only for strong commands, otherwise
+    it is swallowed into ``errors``.
+    """
+
+    async def apply_mutation_plan(self, context, plan, *, consistency="fast"):
+        for command in plan.memory_updates:
+            if command.status == "archived" and command.consistency == "strong":
+                raise RuntimeError("qdrant patch failed")
+        result = await super().apply_mutation_plan(context, plan, consistency=consistency)
+        return result.model_copy(update={"errors": ["qdrant patch failed"], "graph_pending": True})
+
+
+class TestUpdateArchiveIsStrong:
+    """Two active versions must never coexist: a failed archive fails the add (callers retry;
+    the new version id is deterministic, so a retry does not duplicate it)."""
+
+    @pytest.mark.asyncio
+    async def test_failed_archive_fails_the_add(self):
+        pipeline = VanillaAddPipeline(
+            db_reader=_reader_with_active_memories("mem-old"),
+            db_writer=_ArchiveFailsWriter(),
+            memory_extractor=FakeExtractor(TestUpdateVersionsInsteadOfOverwriting._update_extraction()),
+            text_config=TEXT_CONFIG,
+            consistency="fast",
+            llm_client=None,
+            embed_client=None,
+        )
+
+        with pytest.raises(RuntimeError, match="qdrant patch failed"):
+            await pipeline.add_sync(AddPipelineInput(messages=[{"text": "I moved to Berlin."}]), make_context())
+
+
+class TestPrivateVanillaMemoryDoesNotPopulateSharedEntitySearchFields:
+    """An entity is project-shared; only project-visible memories may contribute their full text
+    to the entity's MaxSim search fields. Private writes still keep the entity and MENTIONS edge.
+    """
+
+    @pytest.mark.asyncio
+    async def test_private_add_keeps_entity_but_omits_memory_content_from_search_fields(self):
+        extraction = MemoryExtractionResult(
+            memories=[
+                ExtractedMemoryCandidate(
+                    ref_id="m1",
+                    content="Alice's private salary is 300k.",
+                    mem_type="fact",
+                    confidence=0.9,
+                    action_hint="add",
+                )
+            ],
+            entities=[ExtractedEntityCandidate(ref_id="e1", entity_name="Alice", entity_type="person")],
+        )
+        writer = FakeWriter()
+        pipeline = VanillaAddPipeline(
+            db_reader=FakeReader(),
+            db_writer=writer,
+            memory_extractor=FakeExtractor(extraction),
+            text_config=TEXT_CONFIG,
+            consistency="fast",
+            llm_client=None,
+            embed_client=FakeEmbedClient(dim=4),
+            vanilla_add_config=VanillaAddConfig(enable_entities=True),
+        )
+        private_ctx = make_context().model_copy(update={"visibility": "user"})
+
+        await pipeline.add_sync(AddPipelineInput(messages=[{"text": "My salary is 300k."}]), private_ctx)
+
+        plan = writer.calls[0].plan
+        assert [entity.entity_name for entity in plan.entities] == ["alice"]
+        assert plan.memories[0].visibility == "user"
+        assert plan.entities[0].metadata.get("search_fields", []) == []
+        assert any(rel.rel_type == "MENTIONS" for rel in plan.relationships)
+
+    @pytest.mark.asyncio
+    async def test_project_add_still_populates_entity_search_field(self):
+        extraction = MemoryExtractionResult(
+            memories=[
+                ExtractedMemoryCandidate(
+                    ref_id="m1", content="Alice works on memory systems.", mem_type="fact", confidence=0.9, action_hint="add"
+                )
+            ],
+            entities=[ExtractedEntityCandidate(ref_id="e1", entity_name="Alice", entity_type="person")],
+        )
+        writer = FakeWriter()
+        pipeline = VanillaAddPipeline(
+            db_reader=FakeReader(),
+            db_writer=writer,
+            memory_extractor=FakeExtractor(extraction),
+            text_config=TEXT_CONFIG,
+            consistency="fast",
+            llm_client=None,
+            embed_client=FakeEmbedClient(dim=4),
+            vanilla_add_config=VanillaAddConfig(enable_entities=True),
+        )
+
+        await pipeline.add_sync(AddPipelineInput(messages=[{"text": "Alice works on memory systems."}]), make_context())
+
+        assert writer.calls[0].plan.entities[0].metadata["search_fields"] == ["Alice works on memory systems."]

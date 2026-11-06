@@ -23,6 +23,7 @@ from ....typing import (
     MemoryDbUpdateCommand,
     MemoryDbWritePlan,
     MemoryRequestContext,
+    MemoryView,
     MemoryWrite,
     PreprocessedText,
     RelatedMemoryRecallResult,
@@ -41,6 +42,7 @@ from ...chunker.vanilla import (
 )
 from ...id import generate_entity_id, generate_memory_id, generate_source_id
 from ...memory_modeling.vanilla import (
+    build_derived_from_edge,
     build_extracted_from_edge,
     build_mentioned_in_source_edge,
     build_mentions_edge,
@@ -59,7 +61,7 @@ from ._safety_gate import AddSafetyGate, PlannedAddAction
 from ._update_commands import (
     build_merge_archive_commands,
     build_reinforcement_command,
-    build_update_command,
+    build_update_archive_command,
 )
 from .add_recall import RelatedMemoryRecall
 from .memory import (
@@ -149,6 +151,15 @@ def _recall_memory_ids(recall_result: RelatedMemoryRecallResult | None) -> set[s
     if recall_result.duplicate is not None:
         memory_ids.add(recall_result.duplicate.memory_id)
     return memory_ids
+
+
+def _recalled_memory(recall_result: RelatedMemoryRecallResult | None, memory_id: str) -> MemoryView | None:
+    if recall_result is None:
+        return None
+    candidates = [*recall_result.candidates]
+    if recall_result.duplicate is not None:
+        candidates.append(recall_result.duplicate)
+    return next((c.memory for c in candidates if c.memory_id == memory_id and c.memory is not None), None)
 
 
 def _filter_known_memory_ids(memory_ids: list[str], known_memory_ids: set[str]) -> list[str]:
@@ -894,7 +905,8 @@ class AddCoreBuilder:
                         for entity in unique_entities:
                             eid = generate_entity_id(context.project_id, entity)
                             entity_write = entities_by_id.setdefault(eid, build_entity_write(entity, eid, context, now))
-                            _attach_search_fields(entity_write, [memory.content])
+                            if memory.visibility != "user":
+                                _attach_search_fields(entity_write, [memory.content])
                             memory_relationships.append(build_mentions_edge(memory_id, eid, entity, context))
                             for entity_source in _entity_evidence_source_refs(entity, source_by_evidence, source_ref):
                                 memory_relationships.append(
@@ -917,52 +929,111 @@ class AddCoreBuilder:
                     )
 
                 elif planned.action == "UPDATE":
-                    if planned.target_memory_id is not None:
-                        updated_preprocessed = await self._preprocess_text(
-                            planned.content,
-                            source_ref=source_ref,
-                            segment_id=segment.segment_id,
+                    if planned.target_memory_id is None:
+                        continue
+                    # Versioned update: write the corrected content as a new current memory and
+                    # archive the superseded one intact, so as_of replay can still return it.
+                    superseded_id = planned.target_memory_id
+                    superseded = _recalled_memory(seg_recall_result, superseded_id)
+                    update_memory_id = generate_memory_id(
+                        context.project_id,
+                        context.request_id,
+                        candidate_preprocessed.content_hash,
+                    )
+                    update_entities = (
+                        deduplicate_entities(
+                            resolve_candidate_entities(candidate, extracted_entities, candidate_preprocessed.entities)
                         )
-                        updated_vw, updated_vector_pending = await self.vectorize(
-                            planned.target_memory_id,
-                            updated_preprocessed,
-                            planned.content,
-                            consistency,
+                        if enable_entities
+                        else []
+                    )
+                    related_ids = list(dict.fromkeys([superseded_id, *planned.related_memory_ids]))
+                    update_metadata: dict = {
+                        **dict(inp.metadata),
+                        **dict(candidate.metadata),
+                        **_source_time_metadata(segment),
+                        "content_hash": candidate_preprocessed.content_hash,
+                        "bm25_text": candidate_preprocessed.bm25_text,
+                        "tokens": list(candidate_preprocessed.tokens),
+                        "lang": candidate_preprocessed.lang,
+                        "source_id": source_ref.source_id,
+                        "source_type": source_ref.source_type,
+                        "source_message_index": segment.message_index,
+                        "source_timestamp_ms": event_timestamp,
+                        "source_role": segment.role,
+                        "chunk_index": segment.segment_id,
+                        "entity_count": len(update_entities),
+                        "entities": entity_names(update_entities),
+                        "related_memory_ids": related_ids,
+                        "extractor": candidate.metadata.get("extractor", "vanilla_llm_chunked"),
+                        "extractor_confidence": candidate.confidence,
+                        "extractor_importance": candidate.importance,
+                        "extractor_reason": candidate.reason,
+                        "planner_action": planned.action,
+                        "planner_reason": planned.reason,
+                        "supersedes": superseded_id,
+                    }
+                    update_memory = MemoryWrite(
+                        memory_id=update_memory_id,
+                        account_id=context.account_id,
+                        project_id=context.project_id,
+                        api_key_uuid=context.api_key_uuid,
+                        user_id=context.user_id,
+                        visibility=context.visibility or "project",
+                        app_id=context.app_id,
+                        session_id=context.session_id,
+                        agent_id=context.agent_id,
+                        request_id=context.request_id,
+                        content=planned.content,
+                        mem_type=planned.mem_type or "fact",
+                        mem_extract_type="vanilla",
+                        mem_extract_version="default_add_v1_chunked",
+                        metadata=update_metadata,
+                        # Same instant the superseded version is archived at: a contiguous
+                        # timeline, so as_of never sees both versions (event time stays in metadata).
+                        validate_from=now,
+                        created_at=now,
+                        parent_ids=[superseded_id],
+                        root_id=list(superseded.root_id) if superseded and superseded.root_id else [superseded_id],
+                    )
+                    memories.append(update_memory)
+                    pending_memory_vectors.append(
+                        _PendingMemoryVector(
+                            memory=update_memory,
+                            preprocessed=candidate_preprocessed,
+                            content=planned.content,
                         )
-                        metadata_refresh = {
-                            "content_hash": updated_preprocessed.content_hash,
-                            "bm25_text": updated_preprocessed.bm25_text,
-                            "tokens": list(updated_preprocessed.tokens),
-                            "lang": updated_preprocessed.lang,
-                            "entity_count": len(updated_preprocessed.entities),
-                            "entities": [e.name for e in updated_preprocessed.entities],
-                        }
-                        if updated_vector_pending:
-                            metadata_refresh.update(initial_vector_repair_metadata(updated_vw.semantic_dimension))
-                        update_commands.append(
-                            build_update_command(
-                                planned.target_memory_id,
-                                planned.content,
-                                context,
-                                now,
-                                dense_vector=updated_vw.semantic_vector,
-                                sparse_vectors={
-                                    "bm25_indices": updated_vw.bm25_indices,
-                                    "bm25_values": updated_vw.bm25_values,
-                                }
-                                if updated_vw.bm25_indices is not None
-                                else None,
-                                metadata_refresh=metadata_refresh,
-                                consistency=consistency,
-                            )
+                    )
+                    update_relationships = [build_derived_from_edge(update_memory_id, superseded_id, context)]
+                    for ctx in all_source_contexts:
+                        update_relationships.append(
+                            build_extracted_from_edge(update_memory_id, ctx.source_ref, context, ctx.segment)
                         )
+                    if enable_entities:
+                        source_by_evidence = {i: ctx.source_ref for i, ctx in message_context_by_index.items()}
+                        for entity in update_entities:
+                            eid = generate_entity_id(context.project_id, entity)
+                            entity_write = entities_by_id.setdefault(eid, build_entity_write(entity, eid, context, now))
+                            if update_memory.visibility != "user":
+                                _attach_search_fields(entity_write, [update_memory.content])
+                            update_relationships.append(build_mentions_edge(update_memory_id, eid, entity, context))
+                            for entity_source in _entity_evidence_source_refs(entity, source_by_evidence, source_ref):
+                                update_relationships.append(
+                                    build_mentioned_in_source_edge(eid, entity_source, entity, context)
+                                )
+                    relationships.extend(update_relationships)
+                    # Strong: a swallowed archive failure would leave both versions active.
+                    update_commands.append(
+                        build_update_archive_command(superseded_id, update_memory_id, context, now, consistency="strong")
+                    )
                     events.append(
                         MemoryAddEventItem(
                             operation="update",
                             content=planned.content,
-                            memory_id=planned.target_memory_id,
+                            memory_id=update_memory_id,
                             mem_type=planned.mem_type,
-                            related_memory_ids=list(planned.related_memory_ids),
+                            related_memory_ids=related_ids,
+                            graph_edge_count=len(update_relationships),
                         )
                     )
 
@@ -1044,7 +1115,8 @@ class AddCoreBuilder:
                         for entity in merge_entities:
                             eid = generate_entity_id(context.project_id, entity)
                             entity_write = entities_by_id.setdefault(eid, build_entity_write(entity, eid, context, now))
-                            _attach_search_fields(entity_write, [merge_memory.content])
+                            if merge_memory.visibility != "user":
+                                _attach_search_fields(entity_write, [merge_memory.content])
                             merge_relationships.append(build_mentions_edge(merge_memory_id, eid, entity, context))
                             for entity_source in _entity_evidence_source_refs(entity, source_by_evidence, source_ref):
                                 merge_relationships.append(

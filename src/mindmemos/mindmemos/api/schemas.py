@@ -210,10 +210,11 @@ class SearchRequest(ActorIdentityRequest):
     """
 
 
-class GetRequest(BaseModel):
+class GetRequest(ActorIdentityRequest):
     """HTTP body for ``POST /v1/memory/get``.
 
-    Mirrors :class:`mindmemos.typing.service.GetPipelineInput`. No actor identity.
+    Mirrors :class:`mindmemos.typing.service.GetPipelineInput`. Actor identity is optional and
+    only decides visibility: callers see project memories plus their own private ones.
     Converted by ``api.mappers.to_get_pipeline_input``.
     """
 

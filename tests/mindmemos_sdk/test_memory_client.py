@@ -279,8 +279,8 @@ def test_get_sends_body_and_returns_hits():
     result = client.get(filters={"app_id": "a1"}, top_k=5)
 
     assert captured["url"] == "https://api.test/v1/memory/get"
-    # get carries no actor identity; only filters/top_k.
-    assert captured["body"] == {"filters": {"app_id": "a1"}, "top_k": 5}
+    # get carries the caller's identity (like list/scroll) so the server can show its private memories.
+    assert captured["body"] == {"filters": {"app_id": "a1"}, "top_k": 5, "user_id": "u_1"}
     assert result.request_id == "req-get"
     assert result.memories[0].id == "m1"
 
@@ -723,3 +723,15 @@ def test_network_error_retries_then_transport_error():
     with pytest.raises(TransportError):
         client.search("q")
     assert calls["n"] == 3  # initial try + 2 retries
+
+
+def test_get_explicit_user_id_overrides_default():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"code": "ok", "data": {"memories": []}})
+
+    MemoryClient(_transport(handler), default_user_id="u_1").get(filters={"memory_id": "m1"}, user_id="u_2")
+
+    assert captured["body"]["user_id"] == "u_2"

@@ -349,6 +349,7 @@ def build_get_body(
     *,
     filters: dict[str, Any] | None = None,
     top_k: int | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     """Build a memory get request body without empty optional fields."""
     body: dict[str, Any] = {}
@@ -356,6 +357,8 @@ def build_get_body(
         body["filters"] = filters
     if top_k is not None:
         body["top_k"] = top_k
+    if user_id:
+        body["user_id"] = user_id
     return body
 
 

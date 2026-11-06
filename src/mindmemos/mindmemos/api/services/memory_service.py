@@ -177,6 +177,7 @@ class MemoryService:
         # (which live in this trace, not the auth dependency's trace) are attributable.
         annotate_request_trace(auth)
         _reject_images_unless_supported(auth, request)
+        _reject_visibility_unless_supported(auth, request)
         pipeline, _add_pipeline_name = self._add_pipeline_for_auth(auth)
         if pipeline is None:
             raise NotImplementedError("add pipeline implementation is not wired yet")
@@ -209,6 +210,7 @@ class MemoryService:
 
         annotate_request_trace(auth)
         _reject_images_unless_supported(auth, request)
+        _reject_visibility_unless_supported(auth, request)
         pipeline, _add_pipeline_name = self._add_pipeline_for_auth(auth)
         if pipeline is None:
             raise NotImplementedError("add pipeline implementation is not wired yet")
@@ -558,7 +560,7 @@ class MemoryService:
         pipeline = self._pipeline("_get")
         if pipeline is None:
             raise NotImplementedError("get pipeline implementation is not wired yet")
-        ctx = to_memory_request_context(auth)
+        ctx = to_memory_request_context(auth, request)
         config_ctx = await self._provider_config_context(ctx)
         with config_ctx:
             return await pipeline.get(to_get_pipeline_input(request), ctx)
@@ -656,6 +658,17 @@ class MemoryService:
 
 _service: MemoryService | None = None
 _service_key: tuple[str, ...] | None = None
+
+
+
+def _reject_visibility_unless_supported(auth: AuthContext, request: AddRequest) -> None:
+    """Reject private writes for algorithms that do not model private entity data."""
+    if request.visibility == "user" and auth.memory_algorithm == "schema":
+        raise BadRequestError(
+            "visibility=user is not supported by the schema memory algorithm",
+            code="add.visibility_unsupported",
+        )
+
 
 
 def _reject_images_unless_supported(auth: AuthContext, request: AddRequest) -> None:

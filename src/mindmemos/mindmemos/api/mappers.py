@@ -17,10 +17,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from ..config import get_config
 from ..components.text.pii import sanitize_pii
-from ..errors import BadRequestError
-from ..errors import ConfigNotInitializedError
+from ..config import get_config
+from ..errors import BadRequestError, ConfigNotInitializedError
 from ..typing import (
     AddPipelineAsyncResult,
     AddPipelineInput,
@@ -159,7 +158,7 @@ def _validate_request_token_budget(token_budget: int | None) -> None:
 def to_get_pipeline_input(req: GetRequest) -> GetPipelineInput:
     """Build get pipeline input from a public get request."""
 
-    return GetPipelineInput.model_validate(req.model_dump(by_alias=True))
+    return GetPipelineInput.model_validate(req.model_dump(by_alias=True, exclude=set(_ACTOR_FIELDS)))
 
 
 def to_memory_list_pipeline_input(req: MemoryPageRequest) -> MemoryListPipelineInput:
@@ -224,6 +223,7 @@ def to_memory_request_context(
     | SearchRequest
     | FeedbackRequest
     | DreamingRequest
+    | GetRequest
     | MemoryPageRequest
     | MemoryScrollRequest
     | UpdateRequest

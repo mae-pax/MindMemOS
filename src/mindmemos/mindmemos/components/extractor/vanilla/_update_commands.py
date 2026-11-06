@@ -8,7 +8,6 @@ no side effects, no DB calls.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 from ....typing import MemoryDbUpdateCommand, MemoryRequestContext
 
@@ -34,34 +33,27 @@ def build_reinforcement_command(
     )
 
 
-def build_update_command(
-    memory_id: str,
-    content: str,
+def build_update_archive_command(
+    superseded_memory_id: str,
+    new_memory_id: str,
     context: MemoryRequestContext,
     now: datetime,
     *,
-    dense_vector: list[float] | None = None,
-    sparse_vectors: dict[str, Any] | None = None,
-    metadata_refresh: dict[str, Any] | None = None,
     consistency: str = "fast",
 ) -> MemoryDbUpdateCommand:
-    """Build an update command that replaces memory content and vectors."""
-    metadata_patch: dict[str, Any] = {
-        "last_updated_request_id": context.request_id,
-        "last_updated_at": now.isoformat(),
-    }
-    if metadata_refresh:
-        metadata_patch.update(metadata_refresh)
+    """Archive the memory an UPDATE supersedes; its content stays intact for as_of replay."""
     return MemoryDbUpdateCommand(
-        memory_id=memory_id,
-        content=content,
-        metadata_patch=metadata_patch,
+        memory_id=superseded_memory_id,
+        status="archived",
+        metadata_patch={
+            "archived_reason": "updated",
+            "superseded_by": new_memory_id,
+            "updated_request_id": context.request_id,
+            "updated_at": now.isoformat(),
+        },
         payload_patch={"validate_to": now},
-        reason="add_update",
+        reason="add_update_archive",
         consistency=consistency,
-        dense_vector=dense_vector,
-        sparse_vectors=sparse_vectors,
-        graph_content_sync=True,
     )
 
 

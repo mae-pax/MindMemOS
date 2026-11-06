@@ -1,6 +1,6 @@
 """Graph relationship builders for Memory / Entity / Source edges.
 
-Produces ``GraphRelationship`` DTOs for the four standard relationship types
+Produces ``GraphRelationship`` DTOs for the standard relationship types
 used across add, update, merge, and dreaming pipelines. Each builder is a
 pure function with no side effects.
 """
@@ -8,6 +8,7 @@ pure function with no side effects.
 from __future__ import annotations
 
 from ....typing import (
+    REL_DERIVED_FROM,
     REL_EXTRACTED_FROM,
     REL_MENTIONED_IN_SOURCE,
     REL_MENTIONS,
@@ -113,4 +114,21 @@ def build_relates_to_edge(
         project_id=context.project_id,
         edge_type=edge_type,
         metadata={"source": source},
+    )
+
+
+def build_derived_from_edge(
+    memory_id: str,
+    superseded_memory_id: str,
+    context: MemoryRequestContext,
+    *,
+    reason: str = "add_update",
+) -> GraphRelationship:
+    """Build a Memory --DERIVED_FROM--> Memory version relationship (new version -> superseded)."""
+    return GraphRelationship(
+        source=GraphNodeRef(kind="Memory", project_id=context.project_id, node_id=memory_id),
+        target=GraphNodeRef(kind="Memory", project_id=context.project_id, node_id=superseded_memory_id),
+        rel_type=REL_DERIVED_FROM,
+        project_id=context.project_id,
+        metadata={"reason": reason},
     )
